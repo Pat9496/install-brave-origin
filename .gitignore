@@ -1,0 +1,11 @@
+# AI-agent instruction files
+CLAUDE.md
+AGENT.md
+.cursorrules
+.windsurfrules
+.clinerules
+GEMINI.md
+.github/copilot-instructions.md
+
+# Archive files
+*.zip
