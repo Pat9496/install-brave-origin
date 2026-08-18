@@ -21,6 +21,7 @@ The script never pins a version: `dnf install` on an already-installed package a
 - [Container details](#container-details)
 - [Re-running](#re-running)
 - [Uninstallation](#uninstallation)
+- [Credits](#credits)
 
 ## Prerequisites
 
@@ -123,3 +124,10 @@ bash uninstall-brave-origin.sh
 ```
 
 Removes the terminal wrapper (`~/.local/bin/brave`), the exported `.desktop` entry/entries, and the `brave-origin` distrobox container. For the desktop file, the expected path `~/.local/share/applications/brave-origin-brave-origin.desktop` is removed first; in addition, all other files under `~/.local/share/applications/` whose name contains both "brave" and "origin" are removed (the same tight pattern used for install-time cleanup, see above) — not just the first match, since earlier installations may have left behind several orphaned files from previous naming changes.
+
+## Credits
+
+- [Brave](https://brave.com/), for Brave Origin—the browser this installer sets up.
+- [distrobox](https://github.com/89luca89/distrobox), for the containerization tool used to run it.
+- [RPM Fusion](https://rpmfusion.org), for providing the proprietary VA-API driver (`mesa-va-drivers-freeworld`) this installer optionally swaps in.
+- The [Fedora Project](https://fedoraproject.org), for the Fedora container base image (`registry.fedoraproject.org/fedora:latest`).
