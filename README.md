@@ -8,6 +8,8 @@ Installs [Brave Origin](https://brave.com/) (stable channel, package `brave-orig
 
 The script never pins a version: `dnf install` on an already-installed package automatically upgrades it to the newest version available in the repo. Re-running the installer (or a plain `dnf upgrade` inside the container) therefore always keeps Brave Origin on the current stable release.
 
+[Deutsche Version](README.de.md)
+
 ## Table of contents
 
 - [Prerequisites](#prerequisites)
