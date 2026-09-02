@@ -4,6 +4,10 @@ Brave Origin in einem distrobox Container auf einer beliebigen Linux Distributio
 
 ![Bash](https://img.shields.io/badge/bash-%235100CA?style=flat&logo=bash&logoColor=white) ![Linux](https://img.shields.io/badge/Linux-FCC624?style=flat&logo=linux&logoColor=black)
 
+[Brave Origin](https://brave.com/) (stabiler Channel, Paket `brave-origin`) in einem [distrobox](https://github.com/89luca89/distrobox) Container auf einer beliebigen Linux Distribution mit einem funktionierenden podman oder docker Backend installieren. Brave Origin ist eine eigenständige, schlankere Variante von Brave: Es behält die gleichen Chromium-Sicherheitsupdates und das gleiche Shields-Blockieren von Anzeigen/Trackern wie der reguläre Brave Browser, verzichtet aber auf zusätzliche Funktionen oder ermöglicht deren Deaktivierung (Leo AI, News, Playlist, Rewards, Speedreader, Talk, Tor, VPN, Wallet, Wayback Machine, Web Discovery Project, Telemetrie/P3A). Auf den meisten Plattformen ist Brave Origin ein einmaliger Kauf, unter Linux aber kostenlos. Kein Flatpak erforderlich, keine bestimmte Desktop-Umgebung vorausgesetzt — GNOME und KDE (und weitere) funktionieren gleich gut.
+
+Das Skript setzt nie eine Version fest: `dnf install` auf einem bereits installierten Paket aktualisiert es automatisch auf die neueste im Repository verfügbare Version. Das erneute Ausführen des Installationsskripts (oder ein einfaches `dnf upgrade` im Container) sorgt daher dafür, dass Brave Origin immer auf der aktuellen stabilen Version bleibt.
+
 [English version](README.md)
 
 ## Inhaltsverzeichnis
