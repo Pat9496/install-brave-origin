@@ -22,6 +22,19 @@ DESKTOP_PATH="${HOME}/.local/share/applications/brave-origin-brave-origin.deskto
 WRAPPER_PATH="${HOME}/.local/bin/brave"
 BETA_CONFIG_DIR="${HOME}/.config/BraveSoftware/Brave-Origin-Beta"
 STABLE_CONFIG_DIR="${HOME}/.config/BraveSoftware/Brave-Origin"
+CONTAINER_CA_ANCHOR_DIR="/etc/pki/ca-trust/source/anchors"
+IMPORTED_CA_PREFIX="brave-origin-host-ca-"
+# Every distribution keeps locally added CA certificates somewhere else, and
+# the host may be running any of them, so all four conventional locations are
+# scanned. Only the directories intended for certificates added by the
+# administrator are listed here, never the directories holding the
+# distribution's own root certificate collection.
+HOST_CA_SOURCE_DIRS=(
+    "/usr/local/share/ca-certificates"          # Debian, Ubuntu
+    "/etc/pki/ca-trust/source/anchors"          # Fedora, RHEL
+    "/etc/pki/trust/anchors"                    # openSUSE
+    "/etc/ca-certificates/trust-source/anchors" # Arch Linux
+)
 
 echo "Cleaning up stale .desktop files from earlier channel/naming changes..."
 # The project name changed several times during development (first
@@ -70,6 +83,63 @@ else
     echo "Initialising container (first run may take a moment)..."
     distrobox enter --name "${CONTAINER_NAME}" -- true
 fi
+
+echo "Importing local CA certificates from the host..."
+# Brave links the system NSS libraries, and on Fedora /usr/lib64/libnssckbi.so
+# points to p11-kit-trust.so, which reads exactly this anchor directory.
+# Certificates placed there therefore end up in the trust store Brave itself
+# uses for TLS validation, not just in the OpenSSL bundle used by curl and dnf.
+# Only the container is modified; the host's certificate directories are read
+# and never written to.
+# The step runs before the repository and package steps on purpose: behind a
+# TLS-inspecting corporate proxy, the curl and dnf calls below would already
+# fail without the corresponding CA certificate.
+_host_ca_dirs=()
+for _dir in "${HOST_CA_SOURCE_DIRS[@]}"; do
+    if [ -d "${_dir}" ]; then
+        _host_ca_dirs+=("${_dir}")
+    fi
+done
+
+_host_ca_files=()
+if [ "${#_host_ca_dirs[@]}" -gt 0 ]; then
+    # Searched recursively because Debian and Ubuntu explicitly allow
+    # subdirectories below /usr/local/share/ca-certificates.
+    while IFS= read -r -d '' _cert; do
+        _host_ca_files+=("${_cert}")
+    done < <(find -L "${_host_ca_dirs[@]}" -type f \
+        \( -iname '*.crt' -o -iname '*.pem' -o -iname '*.cer' -o -iname '*.der' \) -print0)
+fi
+
+# Certificates from an earlier run are removed first, so that a certificate
+# deleted on the host in the meantime also disappears from a container kept
+# with --keep-container. The fixed prefix limits the deletion to files this
+# script created itself.
+distrobox enter --name "${CONTAINER_NAME}" -- bash -c \
+    "sudo find '${CONTAINER_CA_ANCHOR_DIR}' -maxdepth 1 -type f -name '${IMPORTED_CA_PREFIX}*' -delete"
+
+if [ "${#_host_ca_files[@]}" -eq 0 ]; then
+    echo "No local CA certificates found on the host, nothing to import."
+else
+    for _cert in "${_host_ca_files[@]}"; do
+        # The certificate is piped in through stdin, because the scanned host
+        # directories lie outside $HOME and are therefore not visible inside
+        # the container. --no-tty is required here: with a terminal attached,
+        # the line discipline would corrupt DER certificates. The target name
+        # is derived from the full host path, so certificates with the same
+        # file name in different directories cannot overwrite each other and
+        # every run produces the same names again.
+        _rel="${_cert#/}"
+        _target="${IMPORTED_CA_PREFIX}${_rel//[^A-Za-z0-9._-]/_}"
+        distrobox enter --name "${CONTAINER_NAME}" --no-tty -- bash -c \
+            "sudo install -m 0644 /dev/stdin '${CONTAINER_CA_ANCHOR_DIR}/${_target}'" < "${_cert}"
+        echo "Imported ${_cert}."
+    done
+fi
+
+echo "Updating the container's trust store..."
+distrobox enter --name "${CONTAINER_NAME}" -- bash -c \
+    "sudo update-ca-trust extract"
 
 echo "Importing Brave Origin GPG key..."
 # The key is only downloaded if it is not already present locally; the

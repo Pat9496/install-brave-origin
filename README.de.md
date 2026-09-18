@@ -17,6 +17,7 @@ Das Skript setzt nie eine Version fest: `dnf install` auf einem bereits installi
 - [Brave Origin starten](#brave-origin-starten)
 - [Benennungsschema: Paket, Binärdatei und Desktop-Eintrag](#benennungsschema-paket-binärdatei-und-desktop-eintrag)
 - [Was das Skript macht](#was-das-skript-macht)
+  - [Importieren lokaler CA-Zertifikate](#importieren-lokaler-ca-zertifikate)
   - [RPM Fusion / proprietäre Codecs](#rpm-fusion--proprietäre-codecs)
   - [Kein Keyring-Daemon im Container](#kein-keyring-daemon-im-container)
   - [Hinweis zu `chrome://flags`](#hinweis-zu-chromeflags)
@@ -79,28 +80,26 @@ Das `brave-origin` Paket installiert auch einen `update-alternatives` Symlink `/
 ## Was das Skript macht
 
 1. Bereinigt verwaiste `.desktop` Dateien unter `~/.local/share/applications/`, deren Name beide Wörter „brave" und „origin" (Groß-/Kleinschreibung ignoriert) enthält. Der Name dieses Projekts hat sich mehrmals während der Entwicklung geändert (`brave-browser.desktop` für den regulären Brave Browser, kurz `brave-origin-beta.desktop` für den Beta Channel, nun `brave-origin.desktop` für den Stable Channel), und `distrobox-export --app <name>` erstellt/aktualisiert nur die Desktop-Datei, die dem aktuellen Namen entspricht — Dateien, die unter einem früheren Namen exportiert wurden, werden nicht automatisch entfernt und würden sonst dauerhaft als verwaiste Einträge im Application Launcher bleiben. Das Muster erfordert bewusst beide Wörter „brave" und „origin" anstatt nur „brave", sodass ein unabhängig installierter, regulärer Brave Browser (z.B. `brave-browser.desktop`) nicht versehentlich gelöscht wird. Dieser Schritt läuft unabhängig von `--keep-container`, da er nichts mit dem Container selbst zu tun hat.
-
 2. Erstellt einen Fedora distrobox Container namens `brave-origin` basierend auf `registry.fedoraproject.org/fedora:latest` (immer die aktuelle stabile Fedora Version, unabhängig von der Host Distribution), mit `--no-entry`. Falls der Container bereits vorhanden ist, wird er standardmäßig entfernt und neu erstellt; mit `--keep-container` wird ein vorhandener Container stattdessen behalten. `--no-entry` unterdrückt distrobox-Launcher-Eintrag für diesen Container und verhindert damit Verwirrung durch einen doppelten Eintrag im Application Launcher.
+3. Importiert lokale CA-Zertifikate vom Host in den Trust Store des Containers, indem es nach Zertifikatsdateien (`.crt`, `.pem`, `.cer`, `.der`) in konventionellen Verzeichnissen für „lokal hinzugefügte CA-Zertifikate" sucht (`/usr/local/share/ca-certificates` auf Debian/Ubuntu, `/etc/pki/ca-trust/source/anchors` auf Fedora/RHEL, `/etc/pki/trust/anchors` auf openSUSE, `/etc/ca-certificates/trust-source/anchors` auf Arch Linux). Es ist normal, wenn ein Host keine lokalen Zertifikate hat. Der Import ist idempotent und selbstreinigend — bereits importierte Zertifikate werden vor dem Reimportieren gelöscht, sodass ein vom Host entferntes Zertifikat auch beim nächsten Lauf aus dem Container verschwindet. Dieser Schritt läuft vor den Schritten zum Brave GPG-Schlüssel und zum Repository, sodass ein TLS-inspizierender Unternehmens-Proxy während dieser Vorgänge vertraut werden kann.
+4. Importiert Bravos offiziellen GPG Schlüssel (`brave-core.asc`) in den Container.
+5. Fügt Bravos RPM Repository im Container hinzu (die heruntergeladene Repo-Datei wird vor der Installation validiert, um eine fehlerhafte Fehlerseite auszuschließen). Die Repo ID ist `brave-browser` — das gleiche gemeinsame Repository, aus dem auch der reguläre Brave Browser installiert wird; Brave hostet beide Pakete (`brave-browser` und `brave-origin`) in diesem einen Repo.
+6. Installiert `brave-origin` über DNF — ohne Versions-Pin (Details im obigen Hinweis).
+7. Installiert den kostenlosen VA-API Driver `mesa-va-drivers` für Hardware Video Decoding.
+8. Aktiviert RPM Fusion und tauscht den kostenlosen Driver gegen den proprietären `mesa-va-drivers-freeworld` aus (Details im folgenden Hinweis — Best Effort, nicht kritisch).
+9. Installiert `libsecret` (nur Client Bibliothek, Details im folgenden Hinweis).
+10. Exportiert einen `.desktop` Eintrag über `distrobox-export --app /usr/share/applications/brave-origin.desktop --export-label none`, sodass Brave Origin im Application Launcher des Hosts erscheint. Der Export nutzt bewusst den absoluten Pfad der Desktop-Datei im Container anstatt eines unscharfen Namensabgleichs für `brave-origin`: ein Namensabgleich würde auch gegen `Exec=`/`Name=` Zeilen anderer sichtbarer `.desktop` Dateien (z.B. distrobox-eigener automatisch erzeugter „Container betreten"-Verknüpfung) verglichen. `--export-label none` unterdrückt zusätzlich den „(on brave-origin)"-Suffix, den `distrobox-export` ansonsten standardmäßig an den Namen anhängt, sodass der Launcher genau „Brave Origin" zeigt.
+11. Schreibt zusätzlich einen Terminal-Wrapper nach `~/.local/bin/brave`, welcher `brave-origin-stable` im Container aufruft.
 
-3. Importiert Bravos offiziellen GPG Schlüssel (`brave-core.asc`) in den Container.
+### Importieren lokaler CA-Zertifikate
 
-4. Fügt Bravos RPM Repository im Container hinzu (die heruntergeladene Repo-Datei wird vor der Installation validiert, um eine fehlerhafte Fehlerseite auszuschließen). Die Repo ID ist `brave-browser` — das gleiche gemeinsame Repository, aus dem auch der reguläre Brave Browser installiert wird; Brave hostet beide Pakete (`brave-browser` und `brave-origin`) in diesem einen Repo.
+Das Skript durchsucht konventionelle Verzeichnisse für „lokal hinzugefügte CA-Zertifikate" auf dem Host (`/usr/local/share/ca-certificates` auf Debian/Ubuntu, `/etc/pki/ca-trust/source/anchors` auf Fedora/RHEL, `/etc/pki/trust/anchors` auf openSUSE, `/etc/ca-certificates/trust-source/anchors` auf Arch Linux) nach Zertifikatsdateien (`.crt`, `.pem`, `.cer`, `.der`) und kopiert sie in das Vertrauens-Anker-Verzeichnis des Containers. Der Host wird niemals verändert. Es ist normal, wenn ein Host keine lokalen Zertifikate hat; beim nächsten Lauf werden Zertifikate aus einem früheren Lauf zuerst gelöscht, sodass der Import idempotent und selbstreinigend ist.
 
-5. Installiert `brave-origin` über DNF — ohne Versions-Pin (Details im obigen Hinweis).
-
-6. Installiert den kostenlosen VA-API Driver `mesa-va-drivers` für Hardware Video Decoding.
-
-7. Aktiviert RPM Fusion und tauscht den kostenlosen Driver gegen den proprietären `mesa-va-drivers-freeworld` aus (Details im folgenden Hinweis — Best Effort, nicht kritisch).
-
-8. Installiert `libsecret` (nur Client Bibliothek, Details im folgenden Hinweis).
-
-9. Exportiert einen `.desktop` Eintrag über `distrobox-export --app /usr/share/applications/brave-origin.desktop --export-label none`, sodass Brave Origin im Application Launcher des Hosts erscheint. Der Export nutzt bewusst den absoluten Pfad der Desktop-Datei im Container anstatt eines unscharfen Namensabgleichs für `brave-origin`: ein Namensabgleich würde auch gegen `Exec=`/`Name=` Zeilen anderer sichtbarer `.desktop` Dateien (z.B. distrobox-eigener automatisch erzeugter „Container betreten"-Verknüpfung) verglichen. `--export-label none` unterdrückt zusätzlich den „(on brave-origin)"-Suffix, den `distrobox-export` ansonsten standardmäßig an den Namen anhängt, sodass der Launcher genau „Brave Origin" zeigt.
-
-10. Schreibt zusätzlich einen Terminal-Wrapper nach `~/.local/bin/brave`, welcher `brave-origin-stable` im Container aufruft.
+Bei diesem Fedora Paket verbindet sich Bravos Binärdatei mit der System NSS Bibliothek `/usr/lib64/libnssckbi.so`, die (über `/etc/alternatives`) zu `/usr/lib64/pkcs11/p11-kit-trust.so` aufgelöst wird — das genaue Modul, das das Anker-Verzeichnis zur Laufzeit ausliest. Importierte Zertifikate werden daher Teil von Bravos tatsächlichem TLS Trust Store, nicht nur des OpenSSL Bundle, das `curl` und `dnf` verwenden. Dies ermöglicht es Brave, hinter einem TLS-inspizierenden Unternehmens-Proxy zu arbeiten. Der Schritt läuft vor den Schritten zum Brave GPG-Schlüssel und zum Repository, sodass die TLS-Inspektion während dieser Vorgänge erfolgreich sein kann.
 
 ### RPM Fusion / proprietäre Codecs
 
-Schritt 7 aktiviert RPM Fusion und installiert den proprietären VA-API Driver `mesa-va-drivers-freeworld`, welcher Patent-geschützte/proprietäre Codecs (z.B. H.264) Hardware-dekodieren kann. Dies ist eine bewusste Lizenzentscheidung — RPM Fusion nonfree enthält Software, die in einigen Jurisdiktionen unter Patentkörperung unterliegt. Der Schritt ist Best Effort und nicht fatal: falls er fehlschlägt (z.B. wegen Netzwerkproblemen oder Änderungen bei RPM Fusion), wird die Installation nicht abgebrochen, und der kostenlose Driver aus Schritt 6 bleibt installiert (Software Decoding oder limitierte Hardware Beschleunigung).
+Schritt 8 aktiviert RPM Fusion und installiert den proprietären VA-API Driver `mesa-va-drivers-freeworld`, welcher Patent-geschützte/proprietäre Codecs (z.B. H.264) Hardware-dekodieren kann. Dies ist eine bewusste Lizenzentscheidung — RPM Fusion nonfree enthält Software, die in einigen Jurisdiktionen unter Patentkörperung unterliegt. Der Schritt ist Best Effort und nicht fatal: falls er fehlschlägt (z.B. wegen Netzwerkproblemen oder Änderungen bei RPM Fusion), wird die Installation nicht abgebrochen, und der kostenlose Driver aus Schritt 7 bleibt installiert (Software Decoding oder limitierte Hardware Beschleunigung).
 
 ### Kein Keyring-Daemon im Container
 
@@ -126,7 +125,7 @@ Der verdoppelte Name der Desktop-Datei (`brave-origin-brave-origin.desktop`) ist
 
 ## Erneute Ausführung
 
-Das Skript kann sicher erneut ausgeführt werden. Standardmäßig wird ein vorhandener `brave-origin` Container entfernt (`distrobox rm --force`) und dann neu erstellt — die Option `--keep-container` verhindert dies und behält einen vorhandenen Container stattdessen (das frühere Standardverhalten). Brave Origins Profildaten werden beim Löschen und Neuerstellung des Containers bewahrt, da sie auf dem Host leben (Details im Abschnitt „Installation" oben). Der GPG Schlüssel und die Repository Konfiguration werden übersprungen, falls sie bereits vorhanden sind. Paketinstallation über DNF ist idempotent und aktualisiert Brave Origin jedes Mal auf die neueste verfügbare stabile Version, da keine Version festgesetzt wird. Der Terminal-Wrapper `~/.local/bin/brave` wird bei jedem Ausführen neu geschrieben.
+Das Skript kann sicher erneut ausgeführt werden. Standardmäßig wird ein vorhandener `brave-origin` Container entfernt (`distrobox rm --force`) und dann neu erstellt — die Option `--keep-container` verhindert dies und behält einen vorhandenen Container stattdessen (das frühere Standardverhalten). Brave Origins Profildaten werden beim Löschen und Neuerstellung des Containers bewahrt, da sie auf dem Host leben (Details im Abschnitt „Installation" oben). Der GPG Schlüssel und die Repository Konfiguration werden übersprungen, falls sie bereits vorhanden sind. Lokale CA-Zertifikate vom Host werden bei jedem Lauf in den Container importiert (auch mit `--keep-container`), sodass der Trust Store des Containers mit dem Host synchron bleibt. Paketinstallation über DNF ist idempotent und aktualisiert Brave Origin jedes Mal auf die neueste verfügbare stabile Version, da keine Version festgesetzt wird. Der Terminal-Wrapper `~/.local/bin/brave` wird bei jedem Ausführen neu geschrieben.
 
 ## Deinstallation
 
